@@ -72,3 +72,20 @@ async def test_groq_answer_query_time_sensitive_web_search(db_session: AsyncSess
         )
 
         assert "ai" in source or "fallback" in source or "gemini" in source or "groq" in source
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["ai", "fallback"])
+async def test_ipo_ask_endpoint_serializes_assistant_result(client, monkeypatch, provider):
+    assistant_reply = "Check the live IPO details before applying."
+    mock_assistant = AsyncMock(return_value=(assistant_reply, provider))
+    monkeypatch.setattr("app.routers.ipo.groq_answer_ipo_query", mock_assistant)
+
+    response = await client.post(
+        "/api/v1/ipos/ask",
+        json={"query": "Which IPO should I apply for?"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["reply"] == assistant_reply
+    assert response.json()["provider"] == provider

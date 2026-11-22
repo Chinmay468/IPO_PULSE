@@ -457,8 +457,8 @@ async def ask_ipo_assistant(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Query cannot be empty"
         )
-    result = await groq_answer_ipo_query(request.query.strip(), db=db)
-    return IPOAskResponse(**result)
+    reply, provider = await groq_answer_ipo_query(request.query.strip(), db=db)
+    return IPOAskResponse(reply=reply, provider=provider)
 
 
 
