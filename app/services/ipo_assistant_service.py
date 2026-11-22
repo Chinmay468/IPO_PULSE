@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.config import settings
 from app.services import gemini_client_service as gcs
 from app.services.groq_client_service import groq_key_pool
+from app.services.gemini_client_service import gemini_key_pool
 
 logger = logging.getLogger(__name__)
 
@@ -431,7 +432,7 @@ async def groq_answer_ipo_query(
         if retry_round == 0 and not force_llm:
             await asyncio.sleep(0.05 if os.getenv("PYTEST_CURRENT_TEST") else 1.0)
             groq_key_pool.clear_cooldowns()
-            gemini_key_pool.clear_cooldowns()
+            gcs.gemini_key_pool.clear_cooldowns()
 
     if force_llm:
         raise last_exc or RuntimeError("All AI providers failed in force_llm mode.")
