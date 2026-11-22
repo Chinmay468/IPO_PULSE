@@ -155,8 +155,20 @@ def answer_ipo_query(
                 return "\n".join(lines)
             return "There are currently no live IPOs open for bidding today."
 
-        # Top / Recommended
-        if any(k in q for k in ["best ipo", "top ipo", "which ipo to apply", "should i apply", "highest score", "recommend"]):
+        # Historical / All-Time Top IPOs in India
+        if any(k in q for k in ["all time", "all-time", "history", "historical", "biggest ipo", "largest ipo"]):
+            return (
+                "🏆 **Top 5 All-Time Largest Indian IPOs by Issue Size:**\n\n"
+                "1. **Hyundai Motor India (2024)** — **₹27,870 Cr** (Largest IPO in Indian market history)\n"
+                "2. **Life Insurance Corporation of India / LIC (2022)** — **₹21,008 Cr**\n"
+                "3. **One97 Communications / Paytm (2021)** — **₹18,300 Cr**\n"
+                "4. **Coal India (2010)** — **₹15,199 Cr**\n"
+                "5. **General Insurance Corporation / GIC Re (2017)** — **₹11,176 Cr**\n\n"
+                "💡 *Notable All-Time Listing Gain Winners:* **Sigachi Industries** (+270%), **Paras Defence** (+185%), **Tata Technologies** (+163%), **Bajaj Housing Finance** (+135%)."
+            )
+
+        # Top / Recommended Active IPOs
+        if any(k in q for k in ["best ipo", "top ipo", "which ipo to apply", "should i apply", "highest score", "recommend"]) or ("top" in q and "ipo" in q):
             def _extract_score(item: Dict[str, Any]) -> float:
                 s = str(item.get("score", "")).split("/")[0]
                 try:
@@ -311,15 +323,27 @@ async def groq_answer_ipo_query(
         fallback_ans = answer_ipo_query(query, active_ipos=active_ipos, chat_history=chat_history)
         return (fallback_ans, "fallback", "rule_engine") if return_model else (fallback_ans, "fallback")
 
-    # 1. Build context
+    # 1. Build compact context (keep well within 8,000 TPM limit even when DB has 100+ DRHP issues)
+    q_lower = query.lower()
     live_items = [i for i in (active_ipos or []) if str(i.get("status", "")).upper() == "LIVE"]
-    upcoming_items = [i for i in (active_ipos or []) if str(i.get("status", "")).upper() == "UPCOMING"]
+    all_upcoming = [i for i in (active_ipos or []) if str(i.get("status", "")).upper() == "UPCOMING"]
+
+    # Prioritize upcoming IPOs that match query keywords, have scheduled open_date, or have active GMP/price band
+    def _upcoming_priority(item: Dict[str, Any]) -> Tuple[int, int, int]:
+        sym = str(item.get("symbol") or "").lower()
+        name = str(item.get("company_name") or "").lower()
+        query_match = 1 if ((sym and sym in q_lower) or (name and any(w in q_lower for w in name.split() if len(w) > 3))) else 0
+        has_dates = 1 if item.get("open_date") else 0
+        has_gmp_or_band = 1 if (item.get("gmp") not in (None, "N/A") or item.get("price_band") not in (None, "TBA")) else 0
+        return (query_match, has_dates, has_gmp_or_band)
+
+    upcoming_items = sorted(all_upcoming, key=_upcoming_priority, reverse=True)[:20]
 
     live_text = "\n".join(
         f"• {i.get('company_name')} ({i.get('symbol')}): Type: {i.get('ipo_type', 'Mainboard')} | "
         f"Band: {i.get('price_band')} | GMP: {i.get('gmp')} | Sub: {i.get('subscription')} | "
         f"Score: {i.get('score')} ({i.get('recommendation')}) | Dates: {i.get('open_date')} to {i.get('close_date')}"
-        for i in live_items
+        for i in live_items[:15]
     ) or "None currently open."
 
     upcoming_text = "\n".join(
@@ -329,20 +353,20 @@ async def groq_answer_ipo_query(
     ) or "None scheduled."
 
     system_prompt = (
-        "You are the IPO Pulse Assistant, an AI expert specializing in Indian Initial Public Offerings (NSE/BSE).\n"
+        "You are the IPO Pulse Assistant, an AI expert specializing in Indian Initial Public Offerings (NSE/BSE Mainboard & SME).\n"
         "Rules:\n"
-        "1. Strictly answer questions about Indian IPOs (Mainboard & SME), Grey Market Premium (GMP), subscription multiples, "
-        "allotment status, and IPO Pulse algorithmic scores (0-100) using the context below.\n"
-        "2. Do not answer questions about personal stock portfolios, mutual funds, swing trading, crypto, or general coding.\n"
-        "3. Provide balanced risk analysis: highlight subscription interest, financial health, valuation, and GMP.\n"
-        "4. Never guarantee listing gains or risk-free profits. All equity investments carry risk.\n\n"
+        "1. Answer all questions about Indian IPOs—including live & upcoming IPOs (using the live tracker context below), "
+        "historical/all-time Indian IPOs (largest IPOs, top listing gains, past issues), Grey Market Premium (GMP), "
+        "subscription multiples (QIB/NII/Retail), allotment rules, SEBI primary market regulations, and IPO Pulse scores (0-100).\n"
+        "2. Do not answer questions about personal secondary-market stock portfolios, mutual funds, crypto, or non-financial topics.\n"
+        "3. Provide clear, well-structured, data-backed answers with bullet points and balanced risk analysis.\n"
+        "4. Never guarantee listing gains or risk-free profits. All equity investments carry market risk.\n\n"
         "## Current Live IPOs (Open for Bidding)\n"
         f"{live_text}\n\n"
-        "## Upcoming IPOs (Scheduled)\n"
+        f"## Upcoming IPOs (Top Scheduled / Tracked out of {len(all_upcoming)} total)\n"
         f"{upcoming_text}\n"
     )
 
-    q_lower = query.lower()
     is_time_sensitive = any(w in q_lower for w in ["who is", "current", "latest rule", "chairperson", "governor", "president", "head of sebi"])
 
     messages: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt}]
