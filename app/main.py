@@ -45,6 +45,24 @@ async def lifespan(app: FastAPI):
     # Start background scraper scheduler
     start_scheduler()
 
+    # If database has no live/upcoming non-seed IPOs (e.g. fresh Render deployment), trigger non-blocking initial scrape
+    try:
+        import asyncio
+        from sqlalchemy import select, func
+        from app.models.ipo import IPO
+        from app.services.scheduler import scheduled_chittorgarh_daily_sync, scheduled_market_sync
+
+        async with AsyncSessionLocal() as session:
+            non_seed_count = (await session.execute(select(func.count(IPO.id)).where(IPO.is_seed.is_(False)))).scalar() or 0
+        if non_seed_count == 0:
+            async def _initial_bootstrap_sync():
+                logger.info("Fresh database detected (0 non-seed IPOs). Running initial background scrape...")
+                await scheduled_chittorgarh_daily_sync()
+                await scheduled_market_sync()
+            asyncio.create_task(_initial_bootstrap_sync())
+    except Exception as exc:
+        logger.warning(f"Initial live scrape bootstrap check skipped: {exc}")
+
     yield
 
     # Shutdown sequence
@@ -67,6 +85,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=r"https://.*\.onrender\.com",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

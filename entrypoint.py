@@ -41,8 +41,13 @@ def main():
     wait_for_database()
     run_migrations()
     
-    # Run the CMD arguments passed to docker container
-    cmd = sys.argv[1:] if len(sys.argv) > 1 else ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    port = os.getenv("PORT", "8000")
+    # Run the CMD arguments passed to docker container, honoring $PORT from Render/cloud hosts
+    cmd = sys.argv[1:] if len(sys.argv) > 1 else ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", port]
+    if "--port" in cmd:
+        idx = cmd.index("--port")
+        if idx + 1 < len(cmd):
+            cmd[idx + 1] = port
     print(f"Starting server with command: {' '.join(cmd)}")
     os.execvp(cmd[0], cmd)
 

@@ -17,6 +17,17 @@ class Settings(BaseSettings):
     
     # Database URL: defaults to asyncpg postgresql, or fallback sqlite for dev/testing
     DATABASE_URL: str = "sqlite+aiosqlite:///./ipo.db"
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith("postgres://"):
+                v = "postgresql+asyncpg://" + v[len("postgres://"):]
+            elif v.startswith("postgresql://"):
+                v = "postgresql+asyncpg://" + v[len("postgresql://"):]
+        return v
     
     # Background Scraper Settings
     SCRAPER_ENABLED: bool = True
