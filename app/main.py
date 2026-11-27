@@ -50,13 +50,19 @@ async def lifespan(app: FastAPI):
         import asyncio
         from sqlalchemy import select, func
         from app.models.ipo import IPO
-        from app.services.scheduler import scheduled_chittorgarh_daily_sync, scheduled_market_sync
+        from app.services.scheduler import (
+            scheduled_chittorgarh_live_sync,
+            scheduled_chittorgarh_daily_sync,
+            scheduled_market_sync,
+        )
 
         async with AsyncSessionLocal() as session:
             non_seed_count = (await session.execute(select(func.count(IPO.id)).where(IPO.is_seed.is_(False)))).scalar() or 0
         if non_seed_count == 0:
             async def _initial_bootstrap_sync():
                 logger.info("Fresh database detected (0 non-seed IPOs). Running initial background scrape...")
+                await scheduled_chittorgarh_live_sync()
+                await scheduled_market_sync()
                 await scheduled_chittorgarh_daily_sync()
                 await scheduled_market_sync()
             asyncio.create_task(_initial_bootstrap_sync())
