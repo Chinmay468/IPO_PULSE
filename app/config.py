@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     
     # CORS
     CORS_ORIGINS: List[str] = [
+        "https://ipo-pulse-9e04.onrender.com",
         "https://ipopulse-app.duckdns.org",
         "http://localhost:8000",
         "http://127.0.0.1:8000",
@@ -75,7 +76,7 @@ class Settings(BaseSettings):
     TELEGRAM_MIN_SCORE: float = 65.0
     TELEGRAM_MIN_GMP_PCT: float = 20.0
     TELEGRAM_MAINBOARD_ONLY: bool = True
-    TELEGRAM_WEBHOOK_URL: Optional[str] = "https://ipopulse-app.duckdns.org/api/v1/telegram/webhook"
+    TELEGRAM_WEBHOOK_URL: Optional[str] = "https://ipo-pulse-9e04.onrender.com/api/v1/telegram/webhook"
     TELEGRAM_WEBHOOK_SECRET: Optional[str] = None  # X-Telegram-Bot-Api-Secret-Token validation
 
     # ── Groq LLM Settings ───────────────────────────────────────────────────

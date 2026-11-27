@@ -261,6 +261,24 @@ def start_scheduler():
             name="Daily Link Intime Company Mapping to IPOs",
             replace_existing=True
         )
+        import os
+        render_url = os.getenv("RENDER_EXTERNAL_URL")
+        if render_url:
+            async def _render_keep_alive():
+                import httpx
+                try:
+                    async with httpx.AsyncClient(timeout=10.0) as client:
+                        await client.get(f"{render_url.rstrip('/')}/health")
+                except Exception:
+                    pass
+
+            scheduler.add_job(
+                _render_keep_alive,
+                trigger=IntervalTrigger(minutes=8),
+                id="render_keep_alive",
+                name="Render Free-Tier Keep-Alive Ping",
+                replace_existing=True
+            )
         scheduler.start()
         logger.info(f"APScheduler started with interval of {settings.SCRAPER_INTERVAL_MINUTES} minutes.")
 
