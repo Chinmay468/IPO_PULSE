@@ -455,10 +455,12 @@ function populateModalDetails(data) {
     sourceMetaEl.innerHTML = `Source: ${srcLink}${updatedStr} · Algorithmic Analysis`;
   }
 
-  // Data Incomplete Banner
+  // Data Incomplete Banner (only show when data is truly insufficient to compute a recommendation)
   const incompleteBanner = document.getElementById('modal-incomplete-banner');
   if (incompleteBanner) {
-    if (data.data_incomplete) {
+    const rec = data.score && data.score.recommendation;
+    const conf = (data.score && data.score.rationale && data.score.rationale.confidence != null) ? data.score.rationale.confidence : 1.0;
+    if (rec === 'INSUFFICIENT DATA' || conf < 0.50) {
       incompleteBanner.classList.remove('hidden');
     } else {
       incompleteBanner.classList.add('hidden');

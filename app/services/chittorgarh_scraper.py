@@ -927,7 +927,11 @@ def parse_ipo_detail(
         "eps",
         "promoter_holding_pre",
     ]
-    missing = [f for f in key_fields if parsed.get(f) is None]
+    missing = [
+        f for f in key_fields
+        if parsed.get(f) is None
+        and not (f == "issue_price" and parsed.get("price_band_high") is not None)
+    ]
     if parsed.get("open_date") is None or parsed.get("close_date") is None:
         if "dates" not in missing:
             missing.append("dates")
