@@ -89,3 +89,47 @@ async def test_ipo_ask_endpoint_serializes_assistant_result(client, monkeypatch,
     assert response.status_code == 200
     assert response.json()["reply"] == assistant_reply
     assert response.json()["provider"] == provider
+
+
+@pytest.mark.asyncio
+async def test_copilot_system_prompt_enforces_concise_grounded_ipo_rules(monkeypatch):
+    """Ensures system prompt bans tables, enforces 4-part verdict structure, prevents hallucinations, and teaches Indian IPO mechanics."""
+    captured = {}
+
+    async def fake_call_gemini(messages, system_prompt, preferred_model=None, **kwargs):
+        captured["system_prompt"] = system_prompt
+        return ("**Verdict:** Wait till Day 3.", "gemini-flash-lite-latest", False)
+
+    monkeypatch.setenv("PRIMARY_LLM_PROVIDER", "gemini")
+    monkeypatch.setattr("app.services.gemini_client_service.get_gemini_api_key", lambda: "fake-key")
+    monkeypatch.setattr("app.services.gemini_client_service.call_gemini", fake_call_gemini)
+
+    reply, provider = await groq_answer_query(
+        query="Should I apply in Monomark Engineering IPO?",
+        active_ipos=[{
+            "symbol": "MONOMARK",
+            "company_name": "Monomark Engineering",
+            "status": "LIVE",
+            "ipo_type": "SME",
+            "price_band": "₹60 - ₹65",
+            "gmp": "₹18 (27.7%)",
+            "subscription": "Total 8.10x (QIB 0.80x, Retail 10.10x)",
+            "day_label": "Day 1 of 3",
+            "score": "73.1/100",
+            "recommendation": "APPLY",
+            "open_date": "2026-12-02",
+            "close_date": "2026-12-04",
+        }]
+    )
+
+    assert provider == "ai"
+    assert "Verdict" in reply
+    sp = captured["system_prompt"]
+    assert "NEVER use Markdown tables" in sp
+    assert "150-180 words" in sp
+    assert "**Verdict:**" in sp and "**Key Numbers**" in sp and "**Watch-outs**" in sp and "**Bottom Line:**" in sp
+    assert "ONLY state financial figures" in sp
+    assert "LOTTERY" in sp
+    assert "Day 1 or Day 2" in sp
+    assert "Day 1 of 3" in sp
+

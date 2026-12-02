@@ -205,34 +205,77 @@ function toggleQuickPromptSuggestions() {
 
 function formatAIMarkdown(text) {
   if (!text) return '';
-  let processed = String(text);
+  let processed = escapeHtml(String(text).replace(/\r\n/g, '\n'));
 
-  // Markdown headers
+  // 1. Render Markdown pipe tables as horizontally scrollable compact tables (fallback if any ever slip through)
+  const tableBlocks = [];
+  processed = processed.replace(
+    /(^\|.+\|\n^\|[\s:|-]+\|\n(?:^\|.+\|(?:\n|$))+)/gm,
+    function(tableMatch) {
+      const lines = tableMatch.trim().split('\n').filter(l => l.trim().length > 0);
+      if (lines.length < 2) return tableMatch;
+      const parseRow = (rowLine) =>
+        rowLine.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const headers = parseRow(lines[0]);
+      const bodyRows = lines.slice(2).map(parseRow);
+
+      const thHtml = headers
+        .map(h => `<th class="px-2 py-1.5 text-left font-bold text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 whitespace-nowrap">${h}</th>`)
+        .join('');
+      const tbHtml = bodyRows
+        .map(cols => {
+          const tds = cols
+            .map(c => `<td class="px-2 py-1.5 text-[11px] border-b border-slate-100 dark:border-slate-800/80 whitespace-nowrap">${c}</td>`)
+            .join('');
+          return `<tr>${tds}</tr>`;
+        })
+        .join('');
+
+      const html = `<div class="overflow-x-auto my-2 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/50"><table class="w-full border-collapse text-left"><thead><tr>${thHtml}</tr></thead><tbody>${tbHtml}</tbody></table></div>`;
+      const token = `@@TABLE_BLOCK_${tableBlocks.length}@@`;
+      tableBlocks.push(html);
+      return token + '\n';
+    }
+  );
+
+  // 2. Markdown headers
   processed = processed
-    .replace(/^###\s*(.*)$/gm, '<div class="font-bold text-[13px] mt-2 mb-1">$1</div>')
-    .replace(/^##\s*(.*)$/gm, '<div class="font-bold text-[14px] mt-2 mb-1">$1</div>')
-    .replace(/^#\s*(.*)$/gm, '<div class="font-bold text-[15px] mt-2 mb-1">$1</div>');
+    .replace(/^###\s*(.*)$/gm, '<div class="font-bold text-[13px] mt-2.5 mb-1">$1</div>')
+    .replace(/^##\s*(.*)$/gm, '<div class="font-bold text-[14px] mt-2.5 mb-1">$1</div>')
+    .replace(/^#\s*(.*)$/gm, '<div class="font-bold text-[15px] mt-2.5 mb-1">$1</div>');
 
-  // Inline formatting
+  // 3. Inline formatting
   processed = processed
     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
     .replace(/`([^`]+)`/g, '<code class="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono text-[10px]">$1</code>');
 
-  // Numbered lists
-  processed = processed.replace(/^\s*(\d+)[\.\)]\s+(.*)$/gm, '<li class="ml-1">$2</li>');
-  processed = processed.replace(/((?:<li class="ml-1">.*?<\/li>\s*)+)/gs, function(match) {
-    return `<ol class="space-y-1.5 my-2 list-decimal pl-5">${match.trim()}</ol>`;
+  // 4. Numbered lists (use distinct data-ol attribute so bullet pass doesn't re-wrap them)
+  processed = processed.replace(/^\s*(\d+)[\.\)]\s+(.*)$/gm, '<li data-ol="1" class="ml-1">$2</li>');
+  processed = processed.replace(/((?:<li data-ol="1" class="ml-1">.*?<\/li>\n?)+)/g, function(match) {
+    return `<ol class="space-y-1 my-1.5 list-decimal pl-5">${match.replace(/\n/g, '').trim()}</ol>\n`;
   });
 
-  // Bullet lists
-  processed = processed.replace(/^\s*[-*•]\s+(.*)$/gm, '<li class="ml-1">$1</li>');
-  processed = processed.replace(/((?:<li class="ml-1">.*?<\/li>\s*)+)/gs, function(match) {
-    return `<ul class="space-y-1 my-2 list-disc pl-5">${match.trim()}</ul>`;
+  // 5. Bullet lists
+  processed = processed.replace(/^\s*[-*•]\s+(.*)$/gm, '<li data-ul="1" class="ml-1">$1</li>');
+  processed = processed.replace(/((?:<li data-ul="1" class="ml-1">.*?<\/li>\n?)+)/g, function(match) {
+    return `<ul class="space-y-1 my-1.5 list-disc pl-5">${match.replace(/\n/g, '').trim()}</ul>\n`;
   });
 
+  // 6. Clean line breaks (avoid extra <br/> around block tags)
   processed = processed.replace(/\n{2,}/g, '<br/><br/>');
   processed = processed.replace(/\n/g, '<br/>');
+  processed = processed
+    .replace(/(<\/(?:div|ol|ul)>)(?:<br\/>)+/g, '$1')
+    .replace(/(?:<br\/>)+(<(?:div|ol|ul)\b)/g, '$1');
+
+  // 7. Restore table blocks (apply inline bold/code formatting inside table cells too)
+  tableBlocks.forEach((tblHtml, idx) => {
+    const formattedTbl = tblHtml
+      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code class="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono text-[10px]">$1</code>');
+    processed = processed.replace(new RegExp(`(?:<br\\/>)*@@TABLE_BLOCK_${idx}@@(?:<br\\/>)*`, 'g'), formattedTbl);
+  });
 
   return processed.trim();
 }
@@ -301,14 +344,14 @@ async function submitAICopilotChat(e) {
     const aiBubble = document.createElement('div');
     aiBubble.className = 'flex items-start';
     aiBubble.innerHTML = `
-      <div class="bg-[#F5EFEB] dark:bg-[#1A2234] border border-[#E8DFD5] dark:border-slate-700/60 rounded-[22px] px-4 py-3.5 text-xs sm:text-[13px] text-[#2D2A26] dark:text-slate-200 max-w-[92%] leading-relaxed shadow-2xs space-y-1.5">
+      <div class="bg-[#F5EFEB] dark:bg-[#1A2234] border border-[#E8DFD5] dark:border-slate-700/60 rounded-[22px] px-4 py-3.5 text-xs sm:text-[13px] text-[#2D2A26] dark:text-slate-200 max-w-[92%] min-w-0 overflow-hidden break-words leading-relaxed shadow-2xs space-y-1.5">
         <div class="flex items-center justify-between gap-2 mb-1">
           <span class="text-[10px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
             <i data-lucide="sparkles" class="w-3 h-3"></i> IPO Copilot
           </span>
           ${providerBadge}
         </div>
-        <div>${formatAIMarkdown(replyText)}</div>
+        <div class="min-w-0 overflow-x-auto">${formatAIMarkdown(replyText)}</div>
       </div>
     `;
     chatContainer.appendChild(aiBubble);

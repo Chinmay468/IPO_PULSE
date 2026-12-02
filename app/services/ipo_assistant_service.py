@@ -236,6 +236,7 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
             .order_by(IPO.open_date.asc().nulls_last())
         )
         active_ipos_objs = (await db.execute(stmt)).scalars().all()
+        from app.core.ipo_timeline import get_ipo_day_label
         ipos_data = []
         for ipo in active_ipos_objs:
             latest_gmp = ipo.gmp_records[0] if ipo.gmp_records else None
@@ -257,12 +258,52 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
                 gmp_str = "N/A"
 
             if latest_sub and latest_sub.total_multiple is not None:
-                sub_str = f"Total {latest_sub.total_multiple:.1f}x (QIB {latest_sub.qib_multiple or 0:.1f}x, Retail {latest_sub.retail_multiple or 0:.1f}x)"
+                sub_parts = [f"Total {latest_sub.total_multiple:.2f}x"]
+                if latest_sub.qib_multiple is not None:
+                    sub_parts.append(f"QIB {latest_sub.qib_multiple:.2f}x")
+                if latest_sub.nii_multiple is not None:
+                    sub_parts.append(f"NII {latest_sub.nii_multiple:.2f}x")
+                if latest_sub.retail_multiple is not None:
+                    sub_parts.append(f"Retail {latest_sub.retail_multiple:.2f}x")
+                sub_str = f"{sub_parts[0]} ({', '.join(sub_parts[1:])})" if len(sub_parts) > 1 else sub_parts[0]
             else:
                 sub_str = "N/A"
 
             score_str = f"{ipo.score.composite_score:.1f}/100" if (ipo.score and ipo.score.composite_score is not None) else "N/A"
             rec_str = getattr(ipo.score.recommendation, "value", str(ipo.score.recommendation)) if (ipo.score and ipo.score.recommendation) else "N/A"
+            day_label = get_ipo_day_label(ipo.open_date, ipo.close_date, ipo.listing_date)
+
+            # Collect only explicitly available scraped financial/structural metrics
+            extra_metrics: List[str] = []
+            if ipo.lot_size:
+                extra_metrics.append(f"Lot: {ipo.lot_size} sh")
+            if ipo.issue_size_crores is not None:
+                size_part = f"Size: ₹{ipo.issue_size_crores:,.1f}Cr"
+                if ipo.fresh_issue_crores is not None and ipo.ofs_crores is not None:
+                    size_part += f" (Fresh ₹{ipo.fresh_issue_crores:,.1f}Cr / OFS ₹{ipo.ofs_crores:,.1f}Cr)"
+                elif ipo.fresh_issue_crores is not None:
+                    size_part += f" (Fresh ₹{ipo.fresh_issue_crores:,.1f}Cr)"
+                extra_metrics.append(size_part)
+            if ipo.pe_ratio is not None:
+                pe_str = f"P/E: {ipo.pe_ratio:.1f}x"
+                if ipo.industry_pe is not None:
+                    pe_str += f" (Ind P/E: {ipo.industry_pe:.1f}x)"
+                extra_metrics.append(pe_str)
+            if ipo.ronw is not None:
+                extra_metrics.append(f"RoNW: {ipo.ronw:.1f}%")
+            if ipo.debt_to_equity is not None:
+                extra_metrics.append(f"D/E: {ipo.debt_to_equity:.2f}x")
+            if ipo.pat_margin_pct is not None:
+                extra_metrics.append(f"PAT Margin: {ipo.pat_margin_pct:.1f}%")
+            if ipo.revenue_growth_yoy is not None:
+                extra_metrics.append(f"Rev YoY: {ipo.revenue_growth_yoy:+.1f}%")
+            if ipo.pat_growth_yoy is not None:
+                extra_metrics.append(f"PAT YoY: {ipo.pat_growth_yoy:+.1f}%")
+
+            risk_notes: List[str] = []
+            if ipo.score and isinstance(ipo.score.rationale, dict):
+                raw_risks = ipo.score.rationale.get("risk_factors") or []
+                risk_notes = [str(r) for r in raw_risks[:3]]
 
             ipos_data.append({
                 "symbol": ipo.symbol,
@@ -271,11 +312,14 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
                 "ipo_type": getattr(ipo.ipo_type, "value", str(ipo.ipo_type)) if ipo.ipo_type else "Mainboard",
                 "open_date": str(ipo.open_date) if ipo.open_date else None,
                 "close_date": str(ipo.close_date) if ipo.close_date else None,
+                "day_label": day_label,
                 "price_band": pband,
                 "gmp": gmp_str,
                 "subscription": sub_str,
                 "score": score_str,
-                "recommendation": rec_str
+                "recommendation": rec_str,
+                "financials": " | ".join(extra_metrics) if extra_metrics else None,
+                "risk_notes": "; ".join(risk_notes) if risk_notes else None,
             })
         return ipos_data
     except Exception as exc:
@@ -339,28 +383,51 @@ async def groq_answer_ipo_query(
 
     upcoming_items = sorted(all_upcoming, key=_upcoming_priority, reverse=True)[:20]
 
-    live_text = "\n".join(
-        f"• {i.get('company_name')} ({i.get('symbol')}): Type: {i.get('ipo_type', 'Mainboard')} | "
-        f"Band: {i.get('price_band')} | GMP: {i.get('gmp')} | Sub: {i.get('subscription')} | "
-        f"Score: {i.get('score')} ({i.get('recommendation')}) | Dates: {i.get('open_date')} to {i.get('close_date')}"
-        for i in live_items[:15]
-    ) or "None currently open."
+    def _format_ipo_line(i: Dict[str, Any], include_sub: bool = False) -> str:
+        parts = [
+            f"• {i.get('company_name')} ({i.get('symbol')})",
+            f"Type: {i.get('ipo_type', 'Mainboard')}",
+            f"Band: {i.get('price_band')}",
+            f"GMP: {i.get('gmp')}",
+        ]
+        if include_sub:
+            sub_label = f"Sub ({i.get('day_label')}): {i.get('subscription')}" if i.get("day_label") else f"Sub: {i.get('subscription')}"
+            parts.append(sub_label)
+        parts.append(f"Score: {i.get('score')} ({i.get('recommendation')})")
+        parts.append(f"Dates: {i.get('open_date')} to {i.get('close_date')}")
+        if i.get("financials"):
+            parts.append(f"Metrics: {i['financials']}")
+        if i.get("risk_notes"):
+            parts.append(f"Risks: {i['risk_notes']}")
+        return " | ".join(parts)
 
-    upcoming_text = "\n".join(
-        f"• {i.get('company_name')} ({i.get('symbol')}): Type: {i.get('ipo_type', 'Mainboard')} | "
-        f"Band: {i.get('price_band')} | GMP: {i.get('gmp')} | Score: {i.get('score')} | Dates: {i.get('open_date')} to {i.get('close_date')}"
-        for i in upcoming_items
-    ) or "None scheduled."
+    live_text = "\n".join(_format_ipo_line(i, include_sub=True) for i in live_items[:15]) or "None currently open."
+    upcoming_text = "\n".join(_format_ipo_line(i, include_sub=False) for i in upcoming_items) or "None scheduled."
 
     system_prompt = (
-        "You are the IPO Pulse Assistant, an AI expert specializing in Indian Initial Public Offerings (NSE/BSE Mainboard & SME).\n"
-        "Rules:\n"
-        "1. Answer all questions about Indian IPOs—including live & upcoming IPOs (using the live tracker context below), "
-        "historical/all-time Indian IPOs (largest IPOs, top listing gains, past issues), Grey Market Premium (GMP), "
-        "subscription multiples (QIB/NII/Retail), allotment rules, SEBI primary market regulations, and IPO Pulse scores (0-100).\n"
-        "2. Do not answer questions about personal secondary-market stock portfolios, mutual funds, crypto, or non-financial topics.\n"
-        "3. Provide clear, well-structured, data-backed answers with bullet points and balanced risk analysis.\n"
-        "4. Never guarantee listing gains or risk-free profits. All equity investments carry market risk.\n\n"
+        "You are the IPO Pulse Assistant, an AI expert specializing in Indian Initial Public Offerings (NSE/BSE Mainboard & SME).\n\n"
+        "Scope & Guardrails:\n"
+        "1. Answer questions about Indian IPOs—including live & upcoming IPOs (using the tracker context below), "
+        "historical/all-time Indian IPOs, Grey Market Premium (GMP), subscription multiples (QIB/NII/Retail), "
+        "allotment mechanics, SEBI primary market rules, and IPO Pulse scores (0-100).\n"
+        "2. Refuse questions about personal secondary-market stock portfolios, mutual funds, crypto, or non-financial topics.\n"
+        "3. Never guarantee listing gains or risk-free profits. All equity investments carry market risk.\n\n"
+        "Formatting & Length Rules:\n"
+        "- Keep answers under 150-180 words unless the user explicitly asks for a deep dive.\n"
+        "- NEVER use Markdown tables (no `| col |` pipes — the chat drawer is narrow). Use short bullet points with bold labels instead.\n"
+        "- For 'should I apply?' or verdict questions about an IPO, ALWAYS follow this exact 4-part structure:\n"
+        "  1. **Verdict:** (1 line: Apply / Wait till Day 3 / Avoid — separate Listing Gains vs Long-Term)\n"
+        "  2. **Key Numbers** (3-4 short bullets: Price band & lot size, GMP %, Subscription with bidding day, IPO Pulse Score)\n"
+        "  3. **Watch-outs** (2-3 concise bullets on real risks grounded in the provided data)\n"
+        "  4. **Bottom Line:** (1 actionable sentence, e.g., 1-lot retail lottery bid / Day 3 QIB check)\n\n"
+        "Accuracy & Indian IPO Rules:\n"
+        "- ONLY state financial figures (P/E, revenue, PAT, RoNW, debt/equity, issue size, use of proceeds, risks) "
+        "that are explicitly present in the provided IPO context below. If a field is missing, omit it or say "
+        "'not in available data' — NEVER estimate or invent valuation multiples, financials, or use of proceeds.\n"
+        "- Indian IPO Mechanics:\n"
+        "  - Oversubscribed retail allotment is by LOTTERY (1 full lot or 0 shares), never pro-rata (never say '<1% of applied amount').\n"
+        "  - On Day 1 or Day 2, low QIB subscription (<1x) is normal because institutions typically bid on Day 3. "
+        "Only flag low QIB as a red flag on Day 3 afternoon or post-close.\n\n"
         "## Current Live IPOs (Open for Bidding)\n"
         f"{live_text}\n\n"
         f"## Upcoming IPOs (Top Scheduled / Tracked out of {len(all_upcoming)} total)\n"
@@ -411,10 +478,11 @@ async def groq_answer_ipo_query(
                     # Import groq safely
                     import groq
                     groq_client = groq.Groq(api_key=active_key)
-                    models_to_try = [
-                        getattr(settings, "GROQ_MODEL", "llama-3.3-70b-versatile") or "llama-3.3-70b-versatile",
-                        "llama-3.1-8b-instant"
-                    ]
+                    primary_groq_model = getattr(settings, "GROQ_MODEL", "llama-3.3-70b-versatile") or "llama-3.3-70b-versatile"
+                    models_to_try = list(dict.fromkeys([
+                        primary_groq_model,
+                        "llama-3.3-70b-versatile",
+                    ]))
 
                     # Time sensitive web search injection
                     groq_messages = list(messages)

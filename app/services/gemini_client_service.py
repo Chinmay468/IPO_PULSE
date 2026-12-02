@@ -180,6 +180,10 @@ async def call_gemini(
     payload: dict[str, Any] = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
+        "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 1024,
+        },
     }
     if use_tools:
         payload["tools"] = use_tools
