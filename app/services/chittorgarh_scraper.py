@@ -1221,13 +1221,19 @@ async def sync_chittorgarh_data(
     await client.check_and_load_robots_txt()
 
     curr_yr = date.today().year
-    urls_to_scrape = [
-        ("https://www.chittorgarh.com/ipo/ipo_dashboard.asp", IPOType.MAINBOARD, True),
-        ("https://www.chittorgarh.com/ipo/ipo_dashboard.asp?a=sme", IPOType.SME, True),
-        ("https://www.chittorgarh.com/report/ipo-in-india-list-main-board-sme/82/", IPOType.MAINBOARD, False),
-        (f"https://www.chittorgarh.com/report/ipo-in-india-list-main-board-sme/82/?year={curr_yr}", IPOType.MAINBOARD, False),
-        ("https://www.chittorgarh.com/report/upcoming-ipo-in-india-drhp-filed-sebi-approval/84/", IPOType.MAINBOARD, False),
-    ]
+    if only_live:
+        urls_to_scrape = [
+            ("https://www.chittorgarh.com/ipo/ipo_dashboard.asp", IPOType.MAINBOARD, True),
+            ("https://www.chittorgarh.com/ipo/ipo_dashboard.asp?a=sme", IPOType.SME, True),
+        ]
+    else:
+        urls_to_scrape = [
+            ("https://www.chittorgarh.com/ipo/ipo_dashboard.asp", IPOType.MAINBOARD, True),
+            ("https://www.chittorgarh.com/ipo/ipo_dashboard.asp?a=sme", IPOType.SME, True),
+            ("https://www.chittorgarh.com/report/ipo-in-india-list-main-board-sme/82/", IPOType.MAINBOARD, False),
+            (f"https://www.chittorgarh.com/report/ipo-in-india-list-main-board-sme/82/?year={curr_yr}", IPOType.MAINBOARD, False),
+            ("https://www.chittorgarh.com/report/upcoming-ipo-in-india-drhp-filed-sebi-approval/84/", IPOType.MAINBOARD, False),
+        ]
 
     discovered_items: List[Dict[str, Any]] = []
     reviews_map: Dict[str, Dict[str, int]] = {}
@@ -1339,14 +1345,25 @@ async def sync_chittorgarh_data(
 
     items_to_process = list(unique_items.values())
 
-    # Filter for only live IPOs if requested
+    # Filter for only LIVE and near-term scheduled UPCOMING IPOs if requested
     if only_live:
+        today_d = date.today()
         filtered = []
         for it in items_to_process:
-            d_str = it.get("issue_date_str", "")
-            if d_str and any(m in d_str for m in ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"]):
+            o_d = it.get("open_date")
+            c_d = it.get("close_date")
+            l_d = it.get("listing_date")
+            tba = it.get("dates_tba", False) or (o_d is None and c_d is None)
+            if tba:
+                continue
+            st = determine_status_from_dates(o_d, c_d, l_d, dates_tba=False)
+            if st == IPOStatus.LIVE:
                 filtered.append(it)
-        items_to_process = filtered or items_to_process[:5]
+            elif st == IPOStatus.UPCOMING and o_d and (o_d - today_d).days <= 14:
+                filtered.append(it)
+            elif st == IPOStatus.CLOSED and c_d and (today_d - c_d).days <= 5:
+                filtered.append(it)
+        items_to_process = filtered or items_to_process[:8]
 
     if max_detail_pages is not None:
         items_to_process = items_to_process[:max_detail_pages]
@@ -1362,7 +1379,14 @@ async def sync_chittorgarh_data(
             parsed_detail = parse_ipo_detail(detail_html, source_url=source_url, source_id=source_id)
 
             # If live subscription data was not in the overview page, try dedicated subscription subpage
-            if not parsed_detail.get("subscription_data") and source_url and "/ipo/" in source_url:
+            # (only for LIVE or recently CLOSED issues to avoid wasting requests on TBA/UPCOMING/old LISTED pages)
+            parsed_status = parsed_detail.get("status")
+            if (
+                not parsed_detail.get("subscription_data")
+                and source_url
+                and "/ipo/" in source_url
+                and parsed_status in (IPOStatus.LIVE, IPOStatus.CLOSED)
+            ):
                 sub_url = source_url.replace("/ipo/", "/ipo_subscription/")
                 try:
                     sub_html = await client.fetch(sub_url)
