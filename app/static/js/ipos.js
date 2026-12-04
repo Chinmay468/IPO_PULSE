@@ -361,6 +361,19 @@ function renderIpos(items) {
       `;
     }
 
+    // Price band & 1-lot investment display
+    const cutoffPrice = ipo.issue_price || ipo.price_band_high || ipo.price_band_low;
+    let priceBandDisplay = 'TBA';
+    if (ipo.price_band_low != null && ipo.price_band_high != null && ipo.price_band_low !== ipo.price_band_high) {
+      priceBandDisplay = `₹${Number(ipo.price_band_low).toLocaleString('en-IN')}–₹${Number(ipo.price_band_high).toLocaleString('en-IN')}`;
+    } else if (cutoffPrice != null) {
+      priceBandDisplay = `₹${Number(cutoffPrice).toLocaleString('en-IN')}`;
+    }
+    const lotCost = (ipo.lot_size && cutoffPrice) ? Math.round(ipo.lot_size * cutoffPrice) : null;
+    const lotSummaryDisplay = ipo.lot_size
+      ? (lotCost != null ? `${ipo.lot_size} sh · ₹${lotCost.toLocaleString('en-IN')}` : `${ipo.lot_size} sh`)
+      : 'TBA';
+
     return `
       <div class="bg-white dark:bg-[#121826] rounded-xl border border-[#E8EAEE] dark:border-[#1F2937] shadow-soft p-4 flex flex-col justify-between space-y-3 hover:border-slate-300 dark:hover:border-slate-700 transition">
         <div class="space-y-2">
@@ -391,6 +404,14 @@ function renderIpos(items) {
             <div class="p-2 rounded bg-slate-50 dark:bg-slate-900">
               <span class="text-[10px] text-slate-400 block">${subLabel}</span>
               <strong class="font-mono text-slate-800 dark:text-white">${totalSubDisplay}</strong>
+            </div>
+            <div class="p-2 rounded bg-slate-50 dark:bg-slate-900">
+              <span class="text-[10px] text-slate-400 block">Price Band</span>
+              <strong class="font-mono text-slate-800 dark:text-white">${priceBandDisplay}</strong>
+            </div>
+            <div class="p-2 rounded bg-slate-50 dark:bg-slate-900">
+              <span class="text-[10px] text-slate-400 block">1 Lot Cost</span>
+              <strong class="font-mono text-slate-800 dark:text-white">${lotSummaryDisplay}</strong>
             </div>
           </div>
 
@@ -465,6 +486,38 @@ function populateModalDetails(data) {
     } else {
       incompleteBanner.classList.add('hidden');
     }
+  }
+
+  // Issue Price, Lot Size, 1-Lot Cost, and Issue Size
+  const cutoffP = data.issue_price || data.price_band_high || data.price_band_low;
+  const priceBandEl = document.getElementById('modal-price-band');
+  if (priceBandEl) {
+    if (data.price_band_low != null && data.price_band_high != null && data.price_band_low !== data.price_band_high) {
+      priceBandEl.textContent = `₹${Number(data.price_band_low).toLocaleString('en-IN')}–₹${Number(data.price_band_high).toLocaleString('en-IN')}`;
+    } else if (cutoffP != null) {
+      priceBandEl.textContent = `₹${Number(cutoffP).toLocaleString('en-IN')}`;
+    } else {
+      priceBandEl.textContent = 'TBA';
+    }
+  }
+  const lotSizeEl = document.getElementById('modal-lot-size');
+  if (lotSizeEl) {
+    lotSizeEl.textContent = data.lot_size ? `${Number(data.lot_size).toLocaleString('en-IN')} shares` : 'TBA';
+  }
+  const lotCostEl = document.getElementById('modal-lot-cost');
+  if (lotCostEl) {
+    if (data.lot_size && cutoffP) {
+      const oneLotCost = Math.round(Number(data.lot_size) * Number(cutoffP));
+      lotCostEl.textContent = `₹${oneLotCost.toLocaleString('en-IN')}`;
+    } else {
+      lotCostEl.textContent = 'TBA';
+    }
+  }
+  const issueSizeEl = document.getElementById('modal-issue-size');
+  if (issueSizeEl) {
+    issueSizeEl.textContent = data.issue_size_crores != null
+      ? `₹${Number(data.issue_size_crores).toLocaleString('en-IN', { maximumFractionDigits: 1 })} Cr`
+      : '—';
   }
 
   // Listing Performance (for Listed IPOs)
