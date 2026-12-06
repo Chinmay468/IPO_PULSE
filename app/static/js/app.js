@@ -384,6 +384,9 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('.custom-dropdown') && !e.target.closest('#company-picker-wrapper')) {
     if (typeof closeAllDropdowns === 'function') closeAllDropdowns();
   }
+  if (!e.target.closest('#app-ipo-picker-wrap')) {
+    if (typeof closeAppIpoDropdown === 'function') closeAppIpoDropdown();
+  }
   // Close modals on backdrop click
   const aiModal = document.getElementById('ai-copilot-modal');
   if (e.target === aiModal && typeof closeAICopilotModal === 'function') {
@@ -614,6 +617,168 @@ function openTrackApplicationForIpo(ipoId) {
   openApplicationModal(null, ipoId);
 }
 
+function getSortedIposForPicker() {
+  if (!Array.isArray(allIpos)) return [];
+  const rank = (i) => {
+    const st = String(i.status || '').toUpperCase();
+    if (st === 'LIVE') return 0;
+    if (st === 'CLOSED') return 1;
+    if (st === 'UPCOMING') return i.dates_tba ? 3 : 2;
+    return 4;
+  };
+  return allIpos.slice().sort((a, b) => {
+    const rDiff = rank(a) - rank(b);
+    if (rDiff !== 0) return rDiff;
+    return String(a.company_name || '').localeCompare(String(b.company_name || ''));
+  });
+}
+
+function getAppIpoById(ipoId) {
+  const numId = Number(ipoId);
+  if (!numId || !Array.isArray(allIpos)) return null;
+  return allIpos.find(i => Number(i.id) === numId) || null;
+}
+
+function formatAppIpoLabel(ipo) {
+  if (!ipo) return '';
+  return `${ipo.company_name} (${ipo.symbol} · ${ipo.status})`;
+}
+
+function renderAppIpoDropdown(filterQuery = '') {
+  const dropdown = document.getElementById('app-form-ipo-dropdown');
+  if (!dropdown) return;
+
+  const q = String(filterQuery || '').trim().toLowerCase();
+  const sorted = getSortedIposForPicker();
+  const matches = q
+    ? sorted.filter(i =>
+        String(i.company_name || '').toLowerCase().includes(q) ||
+        String(i.symbol || '').toLowerCase().includes(q) ||
+        String(i.status || '').toLowerCase().includes(q)
+      )
+    : sorted;
+
+  const selectedId = Number(document.getElementById('app-form-ipo')?.value || 0);
+
+  if (matches.length === 0) {
+    dropdown.innerHTML = `<div class="px-3 py-4 text-center text-slate-400 text-[11px]">No IPOs matching "${escapeHtml(filterQuery)}"</div>`;
+    return;
+  }
+
+  dropdown.innerHTML = matches.slice(0, 60).map(i => {
+    const st = String(i.status || '').toUpperCase();
+    const stCls = st === 'LIVE'
+      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300'
+      : st === 'CLOSED'
+        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300'
+        : st === 'UPCOMING'
+          ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300'
+          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
+    const price = i.issue_price || i.price_band_high || i.price_band_low;
+    const meta = [
+      price ? `₹${Number(price).toLocaleString('en-IN')}` : null,
+      i.lot_size ? `${i.lot_size} sh` : null
+    ].filter(Boolean).join(' · ');
+    const isSel = Number(i.id) === selectedId;
+
+    return `
+      <button type="button" data-ipo-id="${i.id}" onmousedown="event.preventDefault(); selectAppModalIpo(${i.id})"
+              class="w-full px-3 py-2 text-left hover:bg-emerald-50/70 dark:hover:bg-slate-800/90 transition flex items-center justify-between gap-2 cursor-pointer ${isSel ? 'bg-emerald-50/60 dark:bg-emerald-950/30' : ''}">
+        <div class="min-w-0">
+          <div class="font-semibold text-slate-900 dark:text-white truncate text-xs">${escapeHtml(i.company_name)}</div>
+          <div class="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">${escapeHtml(i.symbol)}${meta ? ' · ' + meta : ''}</div>
+        </div>
+        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${stCls}">${escapeHtml(st)}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function openAppIpoDropdown() {
+  const searchInput = document.getElementById('app-form-ipo-search');
+  const dropdown = document.getElementById('app-form-ipo-dropdown');
+  if (!dropdown || (searchInput && searchInput.disabled)) return;
+  const currentSelected = getAppIpoById(document.getElementById('app-form-ipo')?.value);
+  const currentText = searchInput ? searchInput.value : '';
+  const queryToUse = (currentSelected && currentText === formatAppIpoLabel(currentSelected)) ? '' : currentText;
+  renderAppIpoDropdown(queryToUse);
+  dropdown.classList.remove('hidden');
+}
+
+function closeAppIpoDropdown() {
+  const dropdown = document.getElementById('app-form-ipo-dropdown');
+  if (dropdown) dropdown.classList.add('hidden');
+}
+
+function onAppIpoSearchInput(val) {
+  const hiddenIpo = document.getElementById('app-form-ipo');
+  const clearBtn = document.getElementById('app-form-ipo-clear');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !val);
+  // Clear selected ID if user modified text away from the currently chosen IPO
+  const currentSelected = getAppIpoById(hiddenIpo?.value);
+  if (hiddenIpo && currentSelected && val !== formatAppIpoLabel(currentSelected)) {
+    hiddenIpo.value = '';
+  }
+  const dropdown = document.getElementById('app-form-ipo-dropdown');
+  if (dropdown) {
+    renderAppIpoDropdown(val);
+    dropdown.classList.remove('hidden');
+  }
+}
+
+function onAppIpoSearchKeydown(e) {
+  if (e.key === 'Escape') {
+    closeAppIpoDropdown();
+    return;
+  }
+  if (e.key === 'Enter') {
+    const dropdown = document.getElementById('app-form-ipo-dropdown');
+    if (dropdown && !dropdown.classList.contains('hidden')) {
+      e.preventDefault();
+      const firstBtn = dropdown.querySelector('button[data-ipo-id]');
+      if (firstBtn) {
+        selectAppModalIpo(Number(firstBtn.getAttribute('data-ipo-id')));
+      }
+    }
+  }
+}
+
+function clearAppIpoSearch() {
+  const hiddenIpo = document.getElementById('app-form-ipo');
+  const searchInput = document.getElementById('app-form-ipo-search');
+  const clearBtn = document.getElementById('app-form-ipo-clear');
+  if (hiddenIpo) hiddenIpo.value = '';
+  if (searchInput) {
+    searchInput.value = '';
+    searchInput.focus();
+  }
+  if (clearBtn) clearBtn.classList.add('hidden');
+  renderAppIpoDropdown('');
+  const dropdown = document.getElementById('app-form-ipo-dropdown');
+  if (dropdown) dropdown.classList.remove('hidden');
+  updateAppModalBlockedPreview();
+}
+
+function selectAppModalIpo(ipoId, preservePrice = false) {
+  const ipo = getAppIpoById(ipoId);
+  const hiddenIpo = document.getElementById('app-form-ipo');
+  const searchInput = document.getElementById('app-form-ipo-search');
+  const clearBtn = document.getElementById('app-form-ipo-clear');
+  const priceInput = document.getElementById('app-form-price');
+
+  if (hiddenIpo) hiddenIpo.value = ipo ? String(ipo.id) : '';
+  if (searchInput) searchInput.value = ipo ? formatAppIpoLabel(ipo) : '';
+  if (clearBtn) clearBtn.classList.toggle('hidden', !ipo || (searchInput && searchInput.disabled));
+
+  if (ipo && priceInput && !preservePrice) {
+    const cutoff = ipo.issue_price || ipo.price_band_high || ipo.price_band_low || 100;
+    priceInput.value = cutoff;
+  }
+
+  closeAppIpoDropdown();
+  updateAppModalBlockedPreview();
+}
+
 function openApplicationModal(editAppId = null, prefillIpoId = null) {
   if (!getAuthToken()) {
     openLoginModal('signin');
@@ -622,7 +787,9 @@ function openApplicationModal(editAppId = null, prefillIpoId = null) {
   const modal = document.getElementById('application-modal');
   const titleEl = document.getElementById('app-modal-title');
   const idInput = document.getElementById('app-form-id');
-  const ipoSelect = document.getElementById('app-form-ipo');
+  const ipoHidden = document.getElementById('app-form-ipo');
+  const ipoSearch = document.getElementById('app-form-ipo-search');
+  const clearBtn = document.getElementById('app-form-ipo-clear');
   const applicantInput = document.getElementById('app-form-applicant');
   const catSelect = document.getElementById('app-form-category');
   const lotsInput = document.getElementById('app-form-lots');
@@ -634,23 +801,21 @@ function openApplicationModal(editAppId = null, prefillIpoId = null) {
   const errEl = document.getElementById('app-form-error');
 
   if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
-
-  // Populate IPO dropdown
-  if (ipoSelect && Array.isArray(allIpos)) {
-    ipoSelect.innerHTML = allIpos.map(i => {
-      const p = i.issue_price || i.price_band_high || i.price_band_low || 100;
-      return `<option value="${i.id}" data-price="${p}" data-lot="${i.lot_size || 1}">${escapeHtml(i.company_name)} (${escapeHtml(i.symbol)} · ${i.status})</option>`;
-    }).join('');
-  }
+  closeAppIpoDropdown();
 
   if (editAppId) {
     const existing = userApplications.find(a => a.id === editAppId);
     if (!existing) return;
     if (titleEl) titleEl.textContent = 'Edit IPO Application';
     idInput.value = String(existing.id);
-    if (ipoSelect) {
-      ipoSelect.value = String(existing.ipo_id);
-      ipoSelect.disabled = true;
+    if (ipoSearch) ipoSearch.disabled = true;
+    if (clearBtn) clearBtn.classList.add('hidden');
+    if (ipoHidden) ipoHidden.value = String(existing.ipo_id);
+    const matchedIpo = getAppIpoById(existing.ipo_id);
+    if (ipoSearch) {
+      ipoSearch.value = matchedIpo
+        ? formatAppIpoLabel(matchedIpo)
+        : `${existing.company_name} (${existing.symbol})`;
     }
     applicantInput.value = existing.applicant_name || 'Self';
     catSelect.value = existing.category || 'RETAIL';
@@ -663,10 +828,7 @@ function openApplicationModal(editAppId = null, prefillIpoId = null) {
   } else {
     if (titleEl) titleEl.textContent = 'Log IPO Application';
     idInput.value = '';
-    if (ipoSelect) {
-      ipoSelect.disabled = false;
-      if (prefillIpoId) ipoSelect.value = String(prefillIpoId);
-    }
+    if (ipoSearch) ipoSearch.disabled = false;
     applicantInput.value = 'Self';
     catSelect.value = 'RETAIL';
     lotsInput.value = 1;
@@ -674,7 +836,17 @@ function openApplicationModal(editAppId = null, prefillIpoId = null) {
     lotsAllottedInput.value = 1;
     sellingPriceInput.value = '';
     notesInput.value = '';
-    onAppModalIpoChange();
+
+    const sorted = getSortedIposForPicker();
+    const initialIpoId = prefillIpoId || (sorted.length > 0 ? sorted[0].id : null);
+    if (initialIpoId) {
+      selectAppModalIpo(initialIpoId);
+    } else {
+      if (ipoHidden) ipoHidden.value = '';
+      if (ipoSearch) ipoSearch.value = '';
+      if (clearBtn) clearBtn.classList.add('hidden');
+      if (priceInput) priceInput.value = '';
+    }
   }
 
   onAppModalStatusChange();
@@ -684,19 +856,9 @@ function openApplicationModal(editAppId = null, prefillIpoId = null) {
 }
 
 function closeApplicationModal() {
+  closeAppIpoDropdown();
   const modal = document.getElementById('application-modal');
   if (modal) modal.classList.add('hidden');
-}
-
-function onAppModalIpoChange() {
-  const ipoSelect = document.getElementById('app-form-ipo');
-  const priceInput = document.getElementById('app-form-price');
-  if (!ipoSelect || !priceInput) return;
-  const opt = ipoSelect.options[ipoSelect.selectedIndex];
-  if (opt) {
-    priceInput.value = opt.getAttribute('data-price') || 100;
-  }
-  updateAppModalBlockedPreview();
 }
 
 function onAppModalStatusChange() {
@@ -715,14 +877,14 @@ function onAppModalStatusChange() {
 }
 
 function updateAppModalBlockedPreview() {
-  const ipoSelect = document.getElementById('app-form-ipo');
+  const ipoHidden = document.getElementById('app-form-ipo');
   const lotsInput = document.getElementById('app-form-lots');
   const priceInput = document.getElementById('app-form-price');
   const previewEl = document.getElementById('app-form-blocked-preview');
-  if (!ipoSelect || !lotsInput || !priceInput || !previewEl) return;
+  if (!ipoHidden || !lotsInput || !priceInput || !previewEl) return;
 
-  const opt = ipoSelect.options[ipoSelect.selectedIndex];
-  const lotSize = opt ? Number(opt.getAttribute('data-lot') || 1) : 1;
+  const ipo = getAppIpoById(ipoHidden.value);
+  const lotSize = ipo && ipo.lot_size ? Number(ipo.lot_size) : 1;
   const lots = Number(lotsInput.value || 1);
   const price = Number(priceInput.value || 0);
   const shares = lots * lotSize;
@@ -744,6 +906,16 @@ async function submitApplicationForm(e) {
   const sellingPrice = sellingPriceRaw ? Number(sellingPriceRaw) : null;
   const notes = document.getElementById('app-form-notes').value.trim();
   const errEl = document.getElementById('app-form-error');
+
+  if (!ipoId) {
+    if (errEl) {
+      errEl.textContent = 'Please select an IPO from the dropdown list.';
+      errEl.classList.remove('hidden');
+    }
+    const searchInput = document.getElementById('app-form-ipo-search');
+    if (searchInput) searchInput.focus();
+    return;
+  }
 
   const payload = {
     ipo_id: ipoId,

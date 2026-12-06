@@ -1428,7 +1428,7 @@
 
   <!-- ==================== LOG / EDIT IPO APPLICATION MODAL ==================== -->
   <div id="application-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-[#121826] rounded-2xl border border-[#E8EAEE] dark:border-[#1F2937] shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="bg-white dark:bg-[#121826] rounded-2xl border border-[#E8EAEE] dark:border-[#1F2937] shadow-2xl w-full max-w-md overflow-visible">
       <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
         <div class="flex items-center gap-2">
           <div class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -1444,11 +1444,25 @@
       <form id="application-form" onsubmit="submitApplicationForm(event)" class="p-5 space-y-3.5 text-xs">
         <input type="hidden" id="app-form-id" value="">
 
-        <div>
+        <div id="app-ipo-picker-wrap" class="relative">
           <label class="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Select IPO</label>
-          <select id="app-form-ipo" required onchange="onAppModalIpoChange()"
-                  class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40">
-          </select>
+          <input type="hidden" id="app-form-ipo" value="">
+          <div class="relative">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input type="text" id="app-form-ipo-search" autocomplete="off"
+                   placeholder="Type to search IPO name or symbol..."
+                   onfocus="openAppIpoDropdown()"
+                   oninput="onAppIpoSearchInput(this.value)"
+                   onkeydown="onAppIpoSearchKeydown(event)"
+                   class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white pl-8 pr-8 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:opacity-60 disabled:cursor-not-allowed">
+            <button type="button" id="app-form-ipo-clear" onclick="clearAppIpoSearch()" title="Clear search"
+                    class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded cursor-pointer">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div id="app-form-ipo-dropdown"
+               class="hidden absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] shadow-2xl z-50 divide-y divide-slate-100 dark:divide-slate-800/80">
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-3">
@@ -1533,9 +1547,9 @@
   </div>
 
   <!-- ==================== FRONTEND JS MODULES ==================== -->
-  <script src="/static/js/utils.js?v=20261204_1"></script>
-  <script src="/static/js/auth.js?v=20261204_1"></script>
-  <script src="/static/js/ipos.js?v=20261204_1"></script>
-  <script src="/static/js/app.js?v=20261204_1"></script>
+  <script src="/static/js/utils.js?v=20261206_1"></script>
+  <script src="/static/js/auth.js?v=20261206_1"></script>
+  <script src="/static/js/ipos.js?v=20261206_1"></script>
+  <script src="/static/js/app.js?v=20261206_1"></script>
 </body>
 </html>
