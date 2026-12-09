@@ -20,8 +20,13 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+# Prefer direct (unpooled) connection string for DDL migrations on Neon / PgBouncer
+migration_db_url = settings.DATABASE_URL_UNPOOLED or settings.DATABASE_URL
+if not settings.DATABASE_URL_UNPOOLED and "neon.tech" in migration_db_url and "-pooler." in migration_db_url:
+    migration_db_url = migration_db_url.replace("-pooler.", ".", 1)
+
 # Overwrite sqlalchemy.url with application settings (escape % for ConfigParser interpolation)
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
+config.set_main_option("sqlalchemy.url", migration_db_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
@@ -41,6 +46,22 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
+    from sqlalchemy import text
+    if connection.dialect.name == "postgresql":
+        connection.execute(text(
+            "CREATE TABLE IF NOT EXISTS alembic_version ("
+            "version_num VARCHAR(128) NOT NULL CONSTRAINT alembic_version_pkc PRIMARY KEY)"
+        ))
+        col_len = connection.execute(text(
+            "SELECT character_maximum_length FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'alembic_version' AND column_name = 'version_num'"
+        )).scalar()
+        if col_len is not None and col_len < 128:
+            connection.execute(text(
+                "ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)"
+            ))
+        connection.commit()
+
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
@@ -50,12 +71,17 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     """Run migrations in 'online' mode with an AsyncEngine."""
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = settings.DATABASE_URL
+    configuration["sqlalchemy.url"] = migration_db_url
+
+    connect_args = {}
+    if "postgresql" in migration_db_url:
+        connect_args = {"statement_cache_size": 0, "prepared_statement_cache_size": 0}
 
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

@@ -32,8 +32,8 @@ def upgrade() -> None:
             sa.Column('email', sa.String(length=255), nullable=True),
             sa.Column('hashed_password', sa.String(length=255), nullable=False),
             sa.Column('full_name', sa.String(length=255), nullable=True),
-            sa.Column('is_active', sa.Boolean(), server_default=sa.text('1'), nullable=False),
-            sa.Column('is_superuser', sa.Boolean(), server_default=sa.text('0'), nullable=False),
+            sa.Column('is_active', sa.Boolean(), server_default=sa.true(), nullable=False),
+            sa.Column('is_superuser', sa.Boolean(), server_default=sa.false(), nullable=False),
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('CURRENT_TIMESTAMP'), nullable=False),
             sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('CURRENT_TIMESTAMP'), nullable=False),
             sa.PrimaryKeyConstraint('id'),
@@ -50,7 +50,7 @@ def upgrade() -> None:
     with op.batch_alter_table('ipos') as batch_op:
         if 'telegram_alert_sent' not in ipos_columns:
             batch_op.add_column(
-                sa.Column('telegram_alert_sent', sa.Boolean(), server_default=sa.text('0'), nullable=False)
+                sa.Column('telegram_alert_sent', sa.Boolean(), server_default=sa.false(), nullable=False)
             )
             batch_op.create_index('ix_ipos_telegram_alert_sent', ['telegram_alert_sent'], unique=False)
         if 'telegram_alert_sent_at' not in ipos_columns:
@@ -114,7 +114,7 @@ def upgrade() -> None:
     if not res:
         conn.execute(sa.text(
             "INSERT INTO users (username, hashed_password, full_name, is_active, is_superuser) "
-            "VALUES ('admin', '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9', 'Administrator', 1, 1)"
+            "VALUES ('admin', '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9', 'Administrator', TRUE, TRUE)"
         ))
         res = conn.execute(sa.text("SELECT id FROM users WHERE username = 'admin'")).fetchone()
 

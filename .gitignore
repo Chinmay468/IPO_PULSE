@@ -43,3 +43,5 @@ logs/
 scratch/
 tmp/
 *.tmp
+.neon
+node_modules/

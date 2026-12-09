@@ -17,8 +17,9 @@ class Settings(BaseSettings):
     
     # Database URL: defaults to asyncpg postgresql, or fallback sqlite for dev/testing
     DATABASE_URL: str = "sqlite+aiosqlite:///./ipo.db"
+    DATABASE_URL_UNPOOLED: Optional[str] = None
 
-    @field_validator("DATABASE_URL", mode="before")
+    @field_validator("DATABASE_URL", "DATABASE_URL_UNPOOLED", mode="before")
     @classmethod
     def normalize_database_url(cls, v: str) -> str:
         if isinstance(v, str):

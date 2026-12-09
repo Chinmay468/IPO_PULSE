@@ -26,21 +26,21 @@ def upgrade() -> None:
     with op.batch_alter_table('ipos') as batch_op:
         if 'is_seed' not in existing_columns:
             batch_op.add_column(
-                sa.Column('is_seed', sa.Boolean(), server_default=sa.text('0'), nullable=False)
+                sa.Column('is_seed', sa.Boolean(), server_default=sa.false(), nullable=False)
             )
             batch_op.create_index('ix_ipos_is_seed', ['is_seed'], unique=False)
 
         if 'dates_tba' not in existing_columns:
             batch_op.add_column(
-                sa.Column('dates_tba', sa.Boolean(), server_default=sa.text('0'), nullable=False)
+                sa.Column('dates_tba', sa.Boolean(), server_default=sa.false(), nullable=False)
             )
             batch_op.create_index('ix_ipos_dates_tba', ['dates_tba'], unique=False)
 
     # Mark existing seed rows (rows with NULL source are historical seed records)
-    conn.execute(sa.text("UPDATE ipos SET is_seed = 1 WHERE source IS NULL"))
+    conn.execute(sa.text("UPDATE ipos SET is_seed = TRUE WHERE source IS NULL"))
 
-    # Mark existing IPOs with missing dates as dates_tba = 1
-    conn.execute(sa.text("UPDATE ipos SET dates_tba = 1 WHERE open_date IS NULL AND close_date IS NULL"))
+    # Mark existing IPOs with missing dates as dates_tba = TRUE
+    conn.execute(sa.text("UPDATE ipos SET dates_tba = TRUE WHERE open_date IS NULL AND close_date IS NULL"))
 
 
 def downgrade() -> None:
