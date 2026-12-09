@@ -22,11 +22,25 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_database_url(cls, v: str) -> str:
         if isinstance(v, str):
-            v = v.strip()
+            v = v.strip().strip('"').strip("'")
             if v.startswith("postgres://"):
                 v = "postgresql+asyncpg://" + v[len("postgres://"):]
             elif v.startswith("postgresql://"):
                 v = "postgresql+asyncpg://" + v[len("postgresql://"):]
+            if v.startswith("postgresql+asyncpg://") and "?" in v:
+                import urllib.parse
+                parsed = urllib.parse.urlsplit(v)
+                params = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+                cleaned = []
+                for k, val in params:
+                    if k == "sslmode":
+                        cleaned.append(("ssl", val))
+                    elif k == "channel_binding":
+                        continue
+                    else:
+                        cleaned.append((k, val))
+                new_query = urllib.parse.urlencode(cleaned)
+                v = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, new_query, parsed.fragment))
         return v
     
     # Background Scraper Settings
