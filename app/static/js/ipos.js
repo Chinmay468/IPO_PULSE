@@ -2032,6 +2032,24 @@ function renderSubscriptionChart(detailIpo, mode) {
   }
 }
 
+function formatGmpTick(v) {
+  const num = Number(v);
+  if (!Number.isFinite(num)) return '';
+  const rounded = Math.round(num * 100) / 100;
+  const clean = Object.is(rounded, -0) || Math.abs(rounded) < 1e-9 ? 0 : rounded;
+  const sign = clean > 0 ? '+' : '';
+  return `${sign}${clean}%`;
+}
+
+function formatGmpSigned(v) {
+  const num = Number(v);
+  if (!Number.isFinite(num)) return '—';
+  const rounded = Math.round(num * 10) / 10;
+  const clean = Object.is(rounded, -0) || Math.abs(rounded) < 1e-9 ? 0 : rounded;
+  const sign = clean > 0 ? '+' : '';
+  return `${sign}${clean.toFixed(1)}%`;
+}
+
 function renderIpoAnalysisCharts(detailIpo) {
   currentGmpDetailIpo = detailIpo;
   const gmpEmpty = document.getElementById('modal-gmp-empty');
@@ -2124,7 +2142,7 @@ function renderIpoAnalysisCharts(detailIpo) {
             plugins: { legend: { display: false } },
             scales: {
               x: { grid: { color: isDark ? 'rgba(51, 65, 85, 0.4)' : 'rgba(241, 245, 249, 0.8)' }, ticks: { color: isDark ? '#94a3b8' : '#64748b', font: { size: 9 } } },
-              y: { grid: { color: isDark ? 'rgba(51, 65, 85, 0.4)' : 'rgba(241, 245, 249, 0.8)' }, ticks: { color: isDark ? '#94a3b8' : '#64748b', font: { size: 9 }, callback: v => `+${v}%` } }
+              y: { grid: { color: isDark ? 'rgba(51, 65, 85, 0.4)' : 'rgba(241, 245, 249, 0.8)' }, ticks: { color: isDark ? '#94a3b8' : '#64748b', font: { size: 9 }, callback: formatGmpTick } }
             }
           }
         });
@@ -2287,10 +2305,7 @@ function renderIpoAnalysisCharts(detailIpo) {
                 color: isDark ? '#94a3b8' : '#64748b',
                 font: { size: 9 },
                 maxTicksLimit: 5,
-                callback: function(v) {
-                  const sign = v > 0 ? '+' : '';
-                  return `${sign}${v}%`;
-                }
+                callback: formatGmpTick
               }
             }
           }
@@ -2398,9 +2413,9 @@ function renderGmpPreviewChart(trend, detailIpo) {
     const minVal = Math.min(...values);
     const latestVal = values[values.length - 1];
 
-    if (statCurrent) statCurrent.textContent = `+${Number(latestVal).toFixed(1)}%`;
-    if (statPeak) statPeak.textContent = `+${Number(maxVal).toFixed(1)}%`;
-    if (statTrough) statTrough.textContent = `+${Number(minVal).toFixed(1)}%`;
+    if (statCurrent) statCurrent.textContent = formatGmpSigned(latestVal);
+    if (statPeak) statPeak.textContent = formatGmpSigned(maxVal);
+    if (statTrough) statTrough.textContent = formatGmpSigned(minVal);
     if (statSources) statSources.textContent = `1 Source · ${records.length} pts`;
 
     const ctx = canvas.getContext('2d');
@@ -2510,9 +2525,9 @@ function renderGmpPreviewChart(trend, detailIpo) {
     const latestCons = consValues.slice().reverse().find(v => v != null);
     const currentVal = latestCons != null ? latestCons : allNumericValues[allNumericValues.length - 1];
 
-    if (statCurrent) statCurrent.textContent = `+${Number(currentVal).toFixed(1)}%`;
-    if (statPeak) statPeak.textContent = `+${Number(maxVal).toFixed(1)}%`;
-    if (statTrough) statTrough.textContent = `+${Number(minVal).toFixed(1)}%`;
+    if (statCurrent) statCurrent.textContent = formatGmpSigned(currentVal);
+    if (statPeak) statPeak.textContent = formatGmpSigned(maxVal);
+    if (statTrough) statTrough.textContent = formatGmpSigned(minVal);
   } else {
     if (statCurrent) statCurrent.textContent = '—';
     if (statPeak) statPeak.textContent = '—';
@@ -2619,10 +2634,7 @@ function getGmpPreviewChartOptions(isDark, rawTimestamps) {
           color: isDark ? '#94a3b8' : '#64748b',
           font: { size: 11, weight: '500' },
           maxTicksLimit: 6,
-          callback: function(v) {
-            const sign = v > 0 ? '+' : '';
-            return `${sign}${v}%`;
-          }
+          callback: formatGmpTick
         }
       }
     }
