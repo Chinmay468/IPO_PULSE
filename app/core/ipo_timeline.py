@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
-from typing import Optional, Tuple, Union
+from typing import Any, Optional, Tuple, Union
 from app.models.ipo import IPOStatus
 
 # Indian Standard Time (UTC+5:30)
@@ -142,4 +142,46 @@ def derive_ipo_status(
         return IPOStatus.LIVE
 
     return IPOStatus.UPCOMING
+
+
+def derive_status_for_ipo(ipo: Any, as_of: Optional[Union[date, datetime]] = None) -> IPOStatus:
+    """
+    Canonical lifecycle status derivation for an IPO model instance.
+
+    Uses official open/close/listing dates when available, and prevents
+    concluded allotment-report stubs (or already CLOSED/LISTED dateless rows)
+    from being downgraded back to UPCOMING.
+    """
+    open_d = getattr(ipo, "open_date", None)
+    close_d = getattr(ipo, "close_date", None)
+    list_d = getattr(ipo, "listing_date", None)
+    allot_d = getattr(ipo, "allotment_date", None)
+    is_tba = bool(getattr(ipo, "dates_tba", False))
+    source = (getattr(ipo, "source", "") or "").lower()
+    current_status = getattr(ipo, "status", None)
+
+    if as_of is None:
+        as_of_dt: Optional[datetime] = get_ist_now()
+        as_of_date = as_of_dt.date()
+    elif isinstance(as_of, datetime):
+        as_of_dt = as_of
+        as_of_date = as_of.date()
+    else:
+        as_of_dt = None
+        as_of_date = as_of
+
+    if list_d and as_of_date >= list_d:
+        return IPOStatus.LISTED
+
+    if not is_tba and open_d is not None and close_d is not None and close_d >= open_d:
+        return derive_ipo_status(open_d, close_d, list_d, as_of=as_of_dt or as_of_date, dates_tba=False)
+
+    if source == "chittorgarh_allotment" or (not is_tba and current_status in (IPOStatus.CLOSED, IPOStatus.LISTED)):
+        if current_status == IPOStatus.LISTED:
+            return IPOStatus.LISTED
+        if allot_d and allot_d < as_of_date:
+            return IPOStatus.LISTED
+        return IPOStatus.CLOSED
+
+    return derive_ipo_status(open_d, close_d, list_d, as_of=as_of_dt or as_of_date, dates_tba=is_tba)
 

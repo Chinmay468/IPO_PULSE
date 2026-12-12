@@ -221,7 +221,7 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
         from sqlalchemy import select
         from sqlalchemy.orm import selectinload
         from app.models.ipo import IPO, IPOStatus
-        from app.core.ipo_timeline import compute_day_label, derive_ipo_status
+        from app.core.ipo_timeline import compute_day_label, derive_status_for_ipo
 
         stmt = (
             select(IPO)
@@ -240,12 +240,7 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
         ipos_data = []
         for ipo in active_ipos_objs:
             is_tba = bool(getattr(ipo, "dates_tba", False))
-            derived_status = derive_ipo_status(
-                ipo.open_date,
-                ipo.close_date,
-                ipo.listing_date,
-                dates_tba=is_tba,
-            )
+            derived_status = derive_status_for_ipo(ipo)
             if derived_status not in (IPOStatus.LIVE, IPOStatus.UPCOMING):
                 continue
 

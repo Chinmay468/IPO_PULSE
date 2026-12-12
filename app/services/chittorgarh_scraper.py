@@ -71,14 +71,24 @@ def parse_date_string(date_str: Optional[str]) -> Optional[date]:
     s = re.sub(r"\s*\|\s*[Tt]\s*$", "", s).strip()
     s = re.sub(r"\s*\(tentative\)\s*$", "", s, flags=re.IGNORECASE).strip()
 
+    # Strip ISO time suffix if present (e.g. "2026-12-02T00:00:00.000Z")
+    iso_m = re.match(r"^(\d{4}-\d{2}-\d{2})T", s)
+    if iso_m:
+        s = iso_m.group(1)
+
     # Handle single date formats
     for fmt in [
         "%d %b %Y",
+        "%d-%b-%Y",
         "%d %b, %Y",
+        "%d-%b, %Y",
+        "%d %B %Y",
+        "%d-%B-%Y",
         "%b %d, %Y",
         "%a, %b %d, %Y",
         "%Y-%m-%d",
-        "%d/%m/%Y"
+        "%d/%m/%Y",
+        "%d-%m-%Y",
     ]:
         try:
             return datetime.strptime(s, fmt).date()
@@ -1035,8 +1045,8 @@ async def fetch_and_parse_allotment_report(
                 if not reg_url and norm_reg and norm_reg in DEFAULT_REGISTRAR_URLS:
                     reg_url = DEFAULT_REGISTRAR_URLS.get(norm_reg)
 
-                open_d = parse_date_string(row.get("Opening Date"))
-                close_d = parse_date_string(row.get("Closing Date"))
+                open_d = parse_date_string(row.get("Opening Date")) or parse_date_string(row.get("~Issue_Open_Date"))
+                close_d = parse_date_string(row.get("Closing Date")) or parse_date_string(row.get("~Issue_Close_Date"))
 
                 results.append({
                     "company_name": company_name,
@@ -1138,7 +1148,17 @@ async def sync_chittorgarh_allotment_reports(
             matched = ipo_by_norm_name[norm_name]
 
         if matched:
+            from app.core.ipo_timeline import derive_status_for_ipo
             changed = False
+            if item.get("open_date") and not matched.open_date:
+                matched.open_date = item["open_date"]
+                changed = True
+            if item.get("close_date") and not matched.close_date:
+                matched.close_date = item["close_date"]
+                changed = True
+            if matched.open_date and matched.close_date and matched.dates_tba:
+                matched.dates_tba = False
+                changed = True
             if item.get("allotment_date") and matched.allotment_date != item["allotment_date"]:
                 matched.allotment_date = item["allotment_date"]
                 changed = True
@@ -1147,6 +1167,10 @@ async def sync_chittorgarh_allotment_reports(
                 changed = True
             if item.get("registrar_allotment_url") and matched.registrar_allotment_url != item["registrar_allotment_url"]:
                 matched.registrar_allotment_url = item["registrar_allotment_url"]
+                changed = True
+            expected_status = derive_status_for_ipo(matched)
+            if matched.status != expected_status:
+                matched.status = expected_status
                 changed = True
             if changed:
                 matched.updated_at = datetime.now(timezone.utc)

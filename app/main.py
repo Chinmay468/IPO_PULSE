@@ -49,15 +49,24 @@ async def lifespan(app: FastAPI):
     try:
         import asyncio
         from sqlalchemy import select, func
-        from app.models.ipo import IPO
+        from app.models.ipo import IPO, IPOStatus
         from app.services.scheduler import (
             scheduled_chittorgarh_live_sync,
             scheduled_chittorgarh_daily_sync,
             scheduled_market_sync,
+            scheduled_ipo_status_correction,
         )
 
         async with AsyncSessionLocal() as session:
             non_seed_count = (await session.execute(select(func.count(IPO.id)).where(IPO.is_seed.is_(False)))).scalar() or 0
+            stale_allotment_id = (
+                await session.execute(
+                    select(IPO.id)
+                    .where(IPO.source == "chittorgarh_allotment", IPO.status == IPOStatus.UPCOMING)
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+
         if non_seed_count == 0:
             async def _initial_bootstrap_sync():
                 logger.info("Fresh database detected (0 non-seed IPOs). Running initial background scrape...")
@@ -66,6 +75,17 @@ async def lifespan(app: FastAPI):
                 await scheduled_chittorgarh_daily_sync()
                 await scheduled_market_sync()
             asyncio.create_task(_initial_bootstrap_sync())
+        elif stale_allotment_id is not None:
+            async def _reconcile_allotment_statuses():
+                logger.info("Reconciling legacy chittorgarh_allotment statuses and dates...")
+                try:
+                    from app.services.chittorgarh_scraper import sync_chittorgarh_allotment_reports
+                    async with AsyncSessionLocal() as s:
+                        await sync_chittorgarh_allotment_reports(s)
+                except Exception as exc:
+                    logger.warning(f"Allotment date backfill notice: {exc}")
+                await scheduled_ipo_status_correction()
+            asyncio.create_task(_reconcile_allotment_statuses())
     except Exception as exc:
         logger.warning(f"Initial live scrape bootstrap check skipped: {exc}")
 

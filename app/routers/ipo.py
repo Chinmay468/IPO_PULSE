@@ -26,7 +26,7 @@ from app.services.ipo_service import IPOService
 from app.services.scoring_service import ScoringService
 from app.services.consensus_gmp import ConsensusGmpService
 from app.auth import require_auth
-from app.core.ipo_timeline import derive_ipo_status, compute_day_label, get_ist_today
+from app.core.ipo_timeline import derive_status_for_ipo, compute_day_label, get_ist_today
 
 router = APIRouter(prefix="/ipos", tags=["IPOs & Suggestions"])
 
@@ -38,8 +38,7 @@ def _check_apply_eligibility(ipo) -> tuple[bool, bool]:
     - is_pre_apply: True if UPCOMING and within 2 days of open_date.
     - LISTED or CLOSED IPOs are strictly NEVER biddable.
     """
-    is_tba = getattr(ipo, "dates_tba", False)
-    derived_status = derive_ipo_status(ipo.open_date, ipo.close_date, ipo.listing_date, dates_tba=is_tba)
+    derived_status = derive_status_for_ipo(ipo)
 
     if derived_status in [IPOStatus.LISTED, IPOStatus.CLOSED]:
         return False, False
@@ -61,7 +60,7 @@ def _check_apply_eligibility(ipo) -> tuple[bool, bool]:
 def _format_ipo_response(ipo) -> IPOResponse:
     resp = IPOResponse.model_validate(ipo)
     is_tba = getattr(ipo, "dates_tba", False)
-    derived_status = derive_ipo_status(ipo.open_date, ipo.close_date, ipo.listing_date, dates_tba=is_tba)
+    derived_status = derive_status_for_ipo(ipo)
     resp.status = derived_status
     day_lbl = compute_day_label(ipo.open_date, ipo.close_date, ipo.listing_date, dates_tba=is_tba)
     resp.day_label = day_lbl
@@ -103,7 +102,7 @@ def _format_ipo_response(ipo) -> IPOResponse:
 def _format_ipo_detail_response(ipo) -> IPODetailResponse:
     detail = IPODetailResponse.model_validate(ipo)
     is_tba = getattr(ipo, "dates_tba", False)
-    derived_status = derive_ipo_status(ipo.open_date, ipo.close_date, ipo.listing_date, dates_tba=is_tba)
+    derived_status = derive_status_for_ipo(ipo)
     detail.status = derived_status
     day_lbl = compute_day_label(ipo.open_date, ipo.close_date, ipo.listing_date, dates_tba=is_tba)
     detail.day_label = day_lbl

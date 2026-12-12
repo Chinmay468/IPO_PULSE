@@ -5,6 +5,7 @@ from app.core.ipo_timeline import (
     count_business_days,
     compute_day_label,
     derive_ipo_status,
+    derive_status_for_ipo,
 )
 from app.models.ipo import IPOStatus, IPOType, IPO
 from app.services.ipo_service import IPOService
@@ -208,4 +209,38 @@ async def test_scheduled_ipo_status_correction(db_session, monkeypatch):
 
     await db_session.refresh(old_closed_ipo)
     assert old_closed_ipo.status == IPOStatus.CLOSED
+
+
+def test_derive_status_for_allotment_stub_and_date_formats():
+    """
+    Allotment-report IPOs without open/close dates must never regress to UPCOMING,
+    and parse_date_string must parse Chittorgarh DD-Mon-YYYY and ISO date formats.
+    """
+    from types import SimpleNamespace
+    from app.services.chittorgarh_scraper import parse_date_string
+
+    assert parse_date_string("02-Dec-2026") == date(2026, 12, 2)
+    assert parse_date_string("2026-12-04T00:00:00.000Z") == date(2026, 12, 4)
+
+    corrupted_allotment_ipo = SimpleNamespace(
+        source="chittorgarh_allotment",
+        status=IPOStatus.UPCOMING,
+        open_date=None,
+        close_date=None,
+        listing_date=None,
+        allotment_date=None,
+        dates_tba=False,
+    )
+    assert derive_status_for_ipo(corrupted_allotment_ipo, as_of=date(2026, 12, 12)) == IPOStatus.CLOSED
+
+    past_allotment_ipo = SimpleNamespace(
+        source="chittorgarh_allotment",
+        status=IPOStatus.UPCOMING,
+        open_date=None,
+        close_date=None,
+        listing_date=None,
+        allotment_date=date(2026, 12, 7),
+        dates_tba=False,
+    )
+    assert derive_status_for_ipo(past_allotment_ipo, as_of=date(2026, 12, 12)) == IPOStatus.LISTED
 

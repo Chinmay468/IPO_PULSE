@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
+from app.core.ipo_timeline import derive_status_for_ipo
 from app.models.ipo import IPO, IPOScore, IPOGmp, IPOSubscription, IPOStatus, IPOType, RecommendationType
 
 logger = logging.getLogger(__name__)
@@ -236,6 +237,25 @@ class TelegramService:
 
         return "\n".join(msg_lines)
 
+    @staticmethod
+    def _is_alert_eligible_ipo(ipo: IPO) -> bool:
+        """
+        Ensures alerts and active digests only fire for IPOs that are genuinely
+        LIVE or scheduled UPCOMING (never closed, listed, allotment-report stubs,
+        or dateless TBA UPCOMING placeholders).
+        """
+        effective_status = derive_status_for_ipo(ipo)
+        if effective_status not in (IPOStatus.LIVE, IPOStatus.UPCOMING):
+            return False
+
+        # Never alert on an UPCOMING IPO that still has no open date / TBA dates
+        if ipo.status == IPOStatus.UPCOMING and (
+            bool(getattr(ipo, "dates_tba", False)) or ipo.open_date is None
+        ):
+            return False
+
+        return True
+
     @classmethod
     async def send_best_ipo_alerts(
         cls,
@@ -282,6 +302,10 @@ class TelegramService:
         min_gmp_pct = settings.TELEGRAM_MIN_GMP_PCT
 
         for ipo in ipos:
+            if not cls._is_alert_eligible_ipo(ipo):
+                skipped_count += 1
+                continue
+
             if not force_all and getattr(ipo, "telegram_alert_sent", False):
                 skipped_count += 1
                 continue
@@ -399,6 +423,8 @@ class TelegramService:
 
         picks = []
         for ipo in ipos:
+            if not cls._is_alert_eligible_ipo(ipo):
+                continue
             score = ipo.score
             gmp = max(ipo.gmp_records, key=lambda g: getattr(g, "recorded_at", getattr(g, "created_at", None))) if ipo.gmp_records else None
             score_num = getattr(score, "composite_score", getattr(score, "total_score", 0.0)) or 0.0

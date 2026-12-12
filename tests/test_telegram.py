@@ -511,3 +511,88 @@ async def test_webhook_secret_token_correct(client, monkeypatch):
         assert resp.json()["action"] == "help"
 
 
+@pytest.mark.asyncio
+async def test_send_best_ipo_alerts_skips_closed_allotment_and_tba(db_session: AsyncSession, monkeypatch):
+    """
+    Ensures Telegram alerts NEVER fire for:
+    - chittorgarh_allotment stubs erroneously saved as UPCOMING
+    - closed IPOs with stale DB UPCOMING status (close_date < today)
+    - UPCOMING IPOs without announced open dates (TBA)
+    While still alerting valid LIVE / scheduled UPCOMING top picks.
+    """
+    from datetime import timedelta
+
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "test_token")
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "123456789")
+    monkeypatch.setattr(settings, "TELEGRAM_NOTIFICATIONS_ENABLED", True)
+    monkeypatch.setattr(settings, "TELEGRAM_MIN_SCORE", 65.0)
+    monkeypatch.setattr(settings, "TELEGRAM_MAINBOARD_ONLY", True)
+
+    today = date.today()
+
+    # 1. Corrupted allotment stub
+    allotment_stub = IPO(
+        company_name="Monomark Engineering Ltd",
+        symbol="MONOENGI",
+        ipo_type=IPOType.MAINBOARD,
+        status=IPOStatus.UPCOMING,
+        source="chittorgarh_allotment",
+        dates_tba=False,
+        created_at=datetime.now(timezone.utc),
+    )
+    # 2. Closed IPO with stale DB status
+    stale_closed = IPO(
+        company_name="Matangi Rubber Ltd",
+        symbol="MATARUBB",
+        ipo_type=IPOType.MAINBOARD,
+        status=IPOStatus.UPCOMING,
+        open_date=today - timedelta(days=10),
+        close_date=today - timedelta(days=8),
+        created_at=datetime.now(timezone.utc),
+    )
+    # 3. TBA upcoming IPO with no open date
+    tba_upcoming = IPO(
+        company_name="Future TBA Corp",
+        symbol="FUTTBA",
+        ipo_type=IPOType.MAINBOARD,
+        status=IPOStatus.UPCOMING,
+        dates_tba=True,
+        created_at=datetime.now(timezone.utc),
+    )
+    # 4. Valid scheduled UPCOMING IPO
+    valid_upcoming = IPO(
+        company_name="Anjali Labtech Ltd",
+        symbol="ANJALABT",
+        ipo_type=IPOType.MAINBOARD,
+        status=IPOStatus.UPCOMING,
+        open_date=today + timedelta(days=3),
+        close_date=today + timedelta(days=5),
+        created_at=datetime.now(timezone.utc),
+    )
+    db_session.add_all([allotment_stub, stale_closed, tba_upcoming, valid_upcoming])
+    await db_session.flush()
+
+    for ipo_obj in (allotment_stub, stale_closed, tba_upcoming, valid_upcoming):
+        db_session.add(
+            IPOScore(
+                ipo_id=ipo_obj.id,
+                composite_score=85.0,
+                recommendation=RecommendationType.STRONG_APPLY,
+                calculated_at=datetime.now(timezone.utc),
+            )
+        )
+    await db_session.commit()
+
+    with patch.object(TelegramService, "send_message", new_callable=AsyncMock) as mock_send:
+        mock_send.return_value = (True, None)
+        result = await TelegramService.send_best_ipo_alerts(db_session)
+        assert result["sent"] == 1
+        assert result["skipped"] == 3
+        mock_send.assert_awaited_once()
+        sent_msg = mock_send.call_args[0][0]
+        assert "Anjali Labtech Ltd" in sent_msg
+        assert "Monomark Engineering" not in sent_msg
+        assert "Matangi Rubber" not in sent_msg
+        assert "Future TBA Corp" not in sent_msg
+
+

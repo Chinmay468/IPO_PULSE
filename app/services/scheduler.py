@@ -68,7 +68,7 @@ async def correct_ipo_statuses(session: AsyncSession) -> int:
     and recalculates composite scores using consensus GMP and final subscription data.
     Returns the count of updated IPOs.
     """
-    from app.core.ipo_timeline import derive_ipo_status
+    from app.core.ipo_timeline import derive_status_for_ipo
     from app.models.ipo import IPO, IPOScore, IPOGmp
     from app.services.scoring_service import ScoringService
     from app.services.consensus_gmp import ConsensusGmpService
@@ -88,12 +88,7 @@ async def correct_ipo_statuses(session: AsyncSession) -> int:
         if ipo.open_date is not None and ipo.close_date is not None and getattr(ipo, "dates_tba", False):
             ipo.dates_tba = False
 
-        new_status = derive_ipo_status(
-            ipo.open_date,
-            ipo.close_date,
-            ipo.listing_date,
-            dates_tba=getattr(ipo, "dates_tba", False)
-        )
+        new_status = derive_status_for_ipo(ipo)
         if ipo.status != new_status:
             ipo.status = new_status
             ipo.updated_at = now_utc
