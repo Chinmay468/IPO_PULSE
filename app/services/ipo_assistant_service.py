@@ -221,11 +221,12 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
         from sqlalchemy import select
         from sqlalchemy.orm import selectinload
         from app.models.ipo import IPO, IPOStatus
+        from app.core.ipo_timeline import compute_day_label, derive_ipo_status
 
         stmt = (
             select(IPO)
             .where(
-                IPO.status.in_([IPOStatus.LIVE, IPOStatus.UPCOMING]),
+                IPO.status != IPOStatus.LISTED,
                 IPO.is_seed.is_(False)
             )
             .options(
@@ -236,9 +237,18 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
             .order_by(IPO.open_date.asc().nulls_last())
         )
         active_ipos_objs = (await db.execute(stmt)).scalars().all()
-        from app.core.ipo_timeline import get_ipo_day_label
         ipos_data = []
         for ipo in active_ipos_objs:
+            is_tba = bool(getattr(ipo, "dates_tba", False))
+            derived_status = derive_ipo_status(
+                ipo.open_date,
+                ipo.close_date,
+                ipo.listing_date,
+                dates_tba=is_tba,
+            )
+            if derived_status not in (IPOStatus.LIVE, IPOStatus.UPCOMING):
+                continue
+
             latest_gmp = ipo.gmp_records[0] if ipo.gmp_records else None
             latest_sub = ipo.subscriptions[0] if ipo.subscriptions else None
 
@@ -271,7 +281,12 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
 
             score_str = f"{ipo.score.composite_score:.1f}/100" if (ipo.score and ipo.score.composite_score is not None) else "N/A"
             rec_str = getattr(ipo.score.recommendation, "value", str(ipo.score.recommendation)) if (ipo.score and ipo.score.recommendation) else "N/A"
-            day_label = get_ipo_day_label(ipo.open_date, ipo.close_date, ipo.listing_date)
+            day_label = compute_day_label(
+                ipo.open_date,
+                ipo.close_date,
+                ipo.listing_date,
+                dates_tba=is_tba,
+            )
 
             # Collect only explicitly available scraped financial/structural metrics
             extra_metrics: List[str] = []
@@ -308,7 +323,7 @@ async def fetch_active_ipos_data(db: Any) -> List[Dict[str, Any]]:
             ipos_data.append({
                 "symbol": ipo.symbol,
                 "company_name": ipo.company_name,
-                "status": getattr(ipo.status, "value", str(ipo.status)),
+                "status": derived_status.value,
                 "ipo_type": getattr(ipo.ipo_type, "value", str(ipo.ipo_type)) if ipo.ipo_type else "Mainboard",
                 "open_date": str(ipo.open_date) if ipo.open_date else None,
                 "close_date": str(ipo.close_date) if ipo.close_date else None,
@@ -403,6 +418,7 @@ async def groq_answer_ipo_query(
 
     live_text = "\n".join(_format_ipo_line(i, include_sub=True) for i in live_items[:15]) or "None currently open."
     upcoming_text = "\n".join(_format_ipo_line(i, include_sub=False) for i in upcoming_items) or "None scheduled."
+    scheduled_upcoming_count = sum(1 for i in all_upcoming if i.get("open_date"))
 
     system_prompt = (
         "You are the IPO Pulse Assistant, an AI expert specializing in Indian Initial Public Offerings (NSE/BSE Mainboard & SME).\n\n"
@@ -428,9 +444,9 @@ async def groq_answer_ipo_query(
         "  - Oversubscribed retail allotment is by LOTTERY (1 full lot or 0 shares), never pro-rata (never say '<1% of applied amount').\n"
         "  - On Day 1 or Day 2, low QIB subscription (<1x) is normal because institutions typically bid on Day 3. "
         "Only flag low QIB as a red flag on Day 3 afternoon or post-close.\n\n"
-        "## Current Live IPOs (Open for Bidding)\n"
+        f"## Current Live IPOs ({len(live_items)} currently open for bidding)\n"
         f"{live_text}\n\n"
-        f"## Upcoming IPOs (Top Scheduled / Tracked out of {len(all_upcoming)} total)\n"
+        f"## Upcoming IPOs ({len(all_upcoming)} total tracked: {scheduled_upcoming_count} with announced dates; showing top {len(upcoming_items)})\n"
         f"{upcoming_text}\n"
     )
 

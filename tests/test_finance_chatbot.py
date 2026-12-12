@@ -133,3 +133,49 @@ async def test_copilot_system_prompt_enforces_concise_grounded_ipo_rules(monkeyp
     assert "Day 1 or Day 2" in sp
     assert "Day 1 of 3" in sp
 
+
+@pytest.mark.asyncio
+async def test_fetch_active_ipos_data_returns_live_and_upcoming_from_db(db_session: AsyncSession):
+    """Regression test: fetch_active_ipos_data must fetch live & upcoming IPOs from DB without ImportError."""
+    from datetime import timedelta
+    from app.core.ipo_timeline import get_ist_today
+    from app.models.ipo import IPO, IPOStatus, IPOType
+    from app.services.ipo_assistant_service import fetch_active_ipos_data
+
+    today = get_ist_today()
+    live_ipo = IPO(
+        symbol="LIVECO",
+        company_name="Live Test Company",
+        ipo_type=IPOType.MAINBOARD,
+        status=IPOStatus.LIVE,
+        price_band_low=100.0,
+        price_band_high=110.0,
+        lot_size=100,
+        open_date=today - timedelta(days=1),
+        close_date=today + timedelta(days=2),
+        is_seed=False,
+        dates_tba=False,
+    )
+    upcoming_ipo = IPO(
+        symbol="UPCO",
+        company_name="Upcoming Test Company",
+        ipo_type=IPOType.SME,
+        status=IPOStatus.UPCOMING,
+        price_band_low=50.0,
+        price_band_high=55.0,
+        open_date=today + timedelta(days=5),
+        close_date=today + timedelta(days=7),
+        is_seed=False,
+        dates_tba=False,
+    )
+    db_session.add_all([live_ipo, upcoming_ipo])
+    await db_session.commit()
+
+    rows = await fetch_active_ipos_data(db_session)
+    symbols = {r["symbol"]: r for r in rows}
+    assert "LIVECO" in symbols
+    assert symbols["LIVECO"]["status"] == "LIVE"
+    assert symbols["LIVECO"]["day_label"].startswith("Day ")
+    assert "UPCO" in symbols
+    assert symbols["UPCO"]["status"] == "UPCOMING"
+
